@@ -6,8 +6,13 @@ import jobRoutes from './routes/jobs';
 import triggerRoutes from './routes/triggers';
 import schedulerRoutes from './routes/scheduler';
 import databaseViewRoutes from './routes/databaseView';
+import authRoutes from './routes/auth';
+import profileRoutes from './routes/profiles';
 import { errorHandler } from './middleware/errorHandler';
 import { connectionManager } from './db/connectionManager';
+
+// Import auth database to initialize on startup
+import './db/authDatabase';
 
 // Load environment variables
 dotenv.config();
@@ -23,7 +28,13 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Routes
+// Auth routes (public)
+app.use('/api/auth', authRoutes);
+
+// Profile routes (protected)
+app.use('/api/profiles', profileRoutes);
+
+// Quartz management routes
 app.use('/api/database', databaseRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/triggers', triggerRoutes);
@@ -46,6 +57,8 @@ app.get('/', (_req, res) => {
         version: '1.0.0',
         supportedDatabases: ['PostgreSQL', 'SQL Server', 'MySQL'],
         endpoints: {
+            auth: '/api/auth',
+            profiles: '/api/profiles',
             database: '/api/database',
             jobs: '/api/jobs',
             triggers: '/api/triggers',

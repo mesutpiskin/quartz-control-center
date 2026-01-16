@@ -3,10 +3,11 @@ import { IDatabaseAdapter } from './adapters/IDatabaseAdapter';
 import { PostgresAdapter } from './adapters/postgresAdapter';
 import { MssqlAdapter } from './adapters/mssqlAdapter';
 import { MysqlAdapter } from './adapters/mysqlAdapter';
+import { OracleAdapter } from './adapters/oracleAdapter';
 
 /**
  * Connection Manager for dynamic database connections
- * Supports PostgreSQL, SQL Server, and MySQL
+ * Supports PostgreSQL, SQL Server, MySQL, and Oracle
  */
 class ConnectionManager {
     private pools: Map<string, any> = new Map();
@@ -17,6 +18,7 @@ class ConnectionManager {
         this.adapters.set(DatabaseType.POSTGRESQL, new PostgresAdapter());
         this.adapters.set(DatabaseType.SQL_SERVER, new MssqlAdapter());
         this.adapters.set(DatabaseType.MYSQL, new MysqlAdapter());
+        this.adapters.set(DatabaseType.ORACLE, new OracleAdapter());
     }
 
     /**

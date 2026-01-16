@@ -4,32 +4,38 @@ import Link from 'next/link';
 import { Logo } from './Logo';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
     Home,
     Briefcase,
     Clock,
     Play,
-    Settings,
     Database,
     Activity,
     Github,
     ChevronLeft,
-    ChevronRight
+    ChevronRight,
+    PlugZap,
+    Unplug
 } from 'lucide-react';
 
+// Navigation items with requiresConnection flag
 const navigation = [
-    { name: 'Dashboard', href: '/', icon: Home },
-    { name: 'Jobs', href: '/jobs', icon: Briefcase },
-    { name: 'Triggers', href: '/triggers', icon: Clock },
-    { name: 'Executing', href: '/executing', icon: Play },
-    { name: 'Scheduler Info', href: '/scheduler', icon: Activity },
-    { name: 'Data View', href: '/database', icon: Database },
-    { name: 'Settings', href: '/settings', icon: Settings },
+    { name: 'Dashboard', href: '/', icon: Home, requiresConnection: false },
+    { name: 'Jobs', href: '/jobs', icon: Briefcase, requiresConnection: true },
+    { name: 'Triggers', href: '/triggers', icon: Clock, requiresConnection: true },
+    { name: 'Executing', href: '/executing', icon: Play, requiresConnection: true },
+    { name: 'Scheduler Info', href: '/scheduler', icon: Activity, requiresConnection: true },
+    { name: 'Data View', href: '/database', icon: Database, requiresConnection: true },
+    { name: 'Connections', href: '/connections', icon: PlugZap, requiresConnection: false },
 ];
 
 export function Sidebar() {
     const pathname = usePathname();
+    const { activeProfile } = useAuth();
     const [isCollapsed, setIsCollapsed] = useState(false);
+
+    const hasActiveConnection = !!activeProfile;
 
     // Load collapse state from localStorage on mount
     useEffect(() => {
@@ -76,22 +82,70 @@ export function Sidebar() {
                             )}
                         </button>
                     </div>
-                    <nav className="mt-5 flex-1 px-2 space-y-2">
+
+                    {/* Connection Status Badge */}
+                    {!isCollapsed && (
+                        <div className="px-4 mb-4">
+                            <div className={`px-3 py-2 rounded-lg text-xs font-medium ${
+                                hasActiveConnection 
+                                    ? 'bg-green-500/20 text-green-200 border border-green-500/30' 
+                                    : 'bg-yellow-500/20 text-yellow-200 border border-yellow-500/30'
+                            }`}>
+                                {hasActiveConnection ? (
+                                    <span className="flex items-center gap-2">
+                                        <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+                                        {activeProfile.name}
+                                    </span>
+                                ) : (
+                                    <span className="flex items-center gap-2">
+                                        <Unplug className="w-3 h-3" />
+                                        No connection
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    <nav className="mt-2 flex-1 px-2 space-y-2">
                         {navigation.map((item) => {
                             const isActive = pathname === item.href;
                             const Icon = item.icon;
+                            const isDisabled = item.requiresConnection && !hasActiveConnection;
+
+                            if (isDisabled) {
+                                return (
+                                    <div
+                                        key={item.name}
+                                        className={`
+                                            group flex items-center ${isCollapsed ? 'justify-center px-2' : 'px-4'} py-3 text-sm font-medium rounded-lg
+                                            text-sage-100/40 cursor-not-allowed
+                                        `}
+                                        title={isCollapsed ? `${item.name} (No connection)` : 'Connect to a database first'}
+                                    >
+                                        <Icon
+                                            className={`${isCollapsed ? '' : 'mr-3'} h-5 w-5 text-sage-100/40`}
+                                        />
+                                        {!isCollapsed && (
+                                            <span className="flex items-center gap-2">
+                                                {item.name}
+                                                <Unplug className="h-3 w-3" />
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            }
 
                             return (
                                 <Link
                                     key={item.name}
                                     href={item.href}
                                     className={`
-                    group flex items-center ${isCollapsed ? 'justify-center px-2' : 'px-4'} py-3 text-sm font-medium rounded-lg transition-all duration-200
-                    ${isActive
+                                        group flex items-center ${isCollapsed ? 'justify-center px-2' : 'px-4'} py-3 text-sm font-medium rounded-lg transition-all duration-200
+                                        ${isActive
                                             ? 'bg-sage-200 text-sage-300 shadow-md'
                                             : 'text-sage-50 hover:bg-sage-300/30 hover:text-white'
                                         }
-                  `}
+                                    `}
                                     title={isCollapsed ? item.name : undefined}
                                 >
                                     <Icon

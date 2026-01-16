@@ -17,7 +17,8 @@ export interface DatabaseConnection {
 export enum DatabaseType {
     POSTGRESQL = 'postgresql',
     SQL_SERVER = 'sqlserver',
-    MYSQL = 'mysql'
+    MYSQL = 'mysql',
+    ORACLE = 'oracle'
 }
 
 /**
