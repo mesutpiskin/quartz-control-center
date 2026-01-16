@@ -41,8 +41,16 @@ app.use('/api/triggers', triggerRoutes);
 app.use('/api/scheduler', schedulerRoutes);
 app.use('/api/database-view', databaseViewRoutes);
 
-// Health check
+// Health check endpoints
 app.get('/health', (_req, res) => {
+    res.json({
+        status: 'OK',
+        timestamp: new Date().toISOString(),
+        service: 'Quartz Control Center API'
+    });
+});
+
+app.get('/api/health', (_req, res) => {
     res.json({
         status: 'OK',
         timestamp: new Date().toISOString(),

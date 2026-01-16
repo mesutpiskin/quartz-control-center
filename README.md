@@ -67,20 +67,6 @@ Open http://localhost:3000 in your browser.
 
 ---
 
-## Architecture & Tech Stack
-
-The project is built as a monorepo using modern web technologies, ensuring performance and extensibility.
-
-| Component | Technology | Description |
-| :--- | :--- | :--- |
-| **Frontend** | [Next.js 16](https://nextjs.org/) | React framework for the UI |
-| **Backend** | [Express.js](https://expressjs.com/) | API layer handling database connections |
-| **Auth DB** | [SQLite](https://www.sqlite.org/) | Embedded database for users & profiles |
-| **Styling** | [Tailwind CSS](https://tailwindcss.com/) | Utility-first CSS framework |
-| **State** | [React Query](https://tanstack.com/query) | Server state management and caching |
-
----
-
 ## Configuration
 
 ### Environment Variables

@@ -1,0 +1,237 @@
+# OpenShift Deployment for Quartz Control Center
+# Single pod with API, Web, and SQLite (PVC for persistence)
+# Uses DeploymentConfig and Route (OpenShift-specific)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: quartz-data-pvc
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # Uncomment for specific storage class
+  # storageClassName: gp2
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: quartz-secrets
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+type: Opaque
+stringData:
+  jwt-secret: "change-this-to-a-secure-random-string-in-production"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quartz-config
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+data:
+  API_PORT: "3001"
+  WEB_PORT: "3000"
+  NODE_ENV: "production"
+  DATA_DIR: "/data"
+  CORS_ORIGIN: "http://localhost:3000"
+
+---
+apiVersion: apps.openshift.io/v1
+kind: DeploymentConfig
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app: quartz-control-center
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  replicas: 1
+  selector:
+    app: quartz-control-center
+  strategy:
+    type: Recreate  # Important for SQLite - only one pod at a time
+  template:
+    metadata:
+      labels:
+        app: quartz-control-center
+    spec:
+      containers:
+        - name: quartz-control-center
+          image: quartz-control-center:latest
+          imagePullPolicy: Always
+          ports:
+            - name: web
+              containerPort: 3000
+              protocol: TCP
+            - name: api
+              containerPort: 3001
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: quartz-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: quartz-secrets
+                  key: jwt-secret
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3001
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3001
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: quartz-data-pvc
+  triggers:
+    - type: ConfigChange
+    - type: ImageChange
+      imageChangeParams:
+        automatic: true
+        containerNames:
+          - quartz-control-center
+        from:
+          kind: ImageStreamTag
+          name: quartz-control-center:latest
+
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  lookupPolicy:
+    local: true
+
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  source:
+    type: Git
+    git:
+      uri: https://github.com/mesutpiskin/quartz-control-center.git
+      ref: main
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: quartz-control-center:latest
+  triggers:
+    - type: ConfigChange
+    - type: GitHub
+      github:
+        secret: quartz-webhook-secret
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  ports:
+    - name: web
+      port: 80
+      targetPort: 3000
+      protocol: TCP
+    - name: api
+      port: 3001
+      targetPort: 3001
+      protocol: TCP
+  selector:
+    app: quartz-control-center
+
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  host: quartz.apps.example.com  # Change to your domain
+  to:
+    kind: Service
+    name: quartz-control-center
+    weight: 100
+  port:
+    targetPort: web
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None
+
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: quartz-api
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  host: quartz.apps.example.com  # Change to your domain
+  path: /api
+  to:
+    kind: Service
+    name: quartz-control-center
+    weight: 100
+  port:
+    targetPort: api
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

@@ -1,0 +1,187 @@
+# Kubernetes Deployment for Quartz Control Center
+# Single pod with API, Web, and SQLite (PVC for persistence)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: quartz-data-pvc
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # Uncomment and modify for specific storage class
+  # storageClassName: standard
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: quartz-secrets
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+type: Opaque
+stringData:
+  jwt-secret: "change-this-to-a-secure-random-string-in-production"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quartz-config
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+data:
+  API_PORT: "3001"
+  WEB_PORT: "3000"
+  NODE_ENV: "production"
+  DATA_DIR: "/data"
+  CORS_ORIGIN: "http://localhost:3000"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: quartz-control-center
+  strategy:
+    type: Recreate  # Important for SQLite - only one pod at a time
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: quartz-control-center
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: quartz-control-center
+          image: quartz-control-center:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: web
+              containerPort: 3000
+              protocol: TCP
+            - name: api
+              containerPort: 3001
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: quartz-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: quartz-secrets
+                  key: jwt-secret
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: api
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: api
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: quartz-data-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+spec:
+  type: ClusterIP
+  ports:
+    - name: web
+      port: 80
+      targetPort: 3000
+      protocol: TCP
+    - name: api
+      port: 3001
+      targetPort: 3001
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: quartz-control-center
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: quartz-control-center
+  namespace: quartz-control-center
+  labels:
+    app.kubernetes.io/name: quartz-control-center
+  annotations:
+    # Uncomment for nginx ingress
+    # nginx.ingress.kubernetes.io/rewrite-target: /
+    # Uncomment for TLS redirect
+    # nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  # Uncomment and modify for TLS
+  # tls:
+  #   - hosts:
+  #       - quartz.example.com
+  #     secretName: quartz-tls
+  rules:
+    - host: quartz.example.com  # Change to your domain
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: quartz-control-center
+                port:
+                  number: 3001
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: quartz-control-center
+                port:
+                  number: 80
