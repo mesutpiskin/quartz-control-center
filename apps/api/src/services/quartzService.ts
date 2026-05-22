@@ -539,6 +539,287 @@ export class QuartzService {
             default: row.column_default
         }));
     }
+
+    /**
+     * Trigger a job immediately by creating a one-time simple trigger
+     */
+    async triggerJobNow(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string,
+        jobData?: Record<string, any>
+    ): Promise<{ success: boolean; triggerName: string }> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        // First verify the job exists
+        const jobCheck = await pool.query(
+            `SELECT sched_name FROM ${prefix}qrtz_job_details WHERE job_name = $1 AND job_group = $2`,
+            [jobName, jobGroup]
+        );
+
+        if (jobCheck.rows.length === 0) {
+            throw new Error(`Job ${jobGroup}.${jobName} not found`);
+        }
+
+        const schedName = jobCheck.rows[0].sched_name;
+        const triggerName = `MANUAL_${jobName}_${Date.now()}`;
+        const triggerGroup = 'MANUAL_TRIGGERS';
+        const now = Date.now();
+
+        // Insert into qrtz_triggers
+        await pool.query(
+            `INSERT INTO ${prefix}qrtz_triggers 
+             (sched_name, trigger_name, trigger_group, job_name, job_group, 
+              description, next_fire_time, prev_fire_time, priority, trigger_state, 
+              trigger_type, start_time, end_time, calendar_name, misfire_instr, job_data)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+            [
+                schedName,
+                triggerName,
+                triggerGroup,
+                jobName,
+                jobGroup,
+                `Manual trigger for ${jobName}`,
+                now,      // next_fire_time
+                null,     // prev_fire_time
+                5,        // priority
+                'WAITING', // trigger_state
+                'SIMPLE', // trigger_type
+                now,      // start_time
+                null,     // end_time
+                null,     // calendar_name
+                0,        // misfire_instr
+                null      // job_data
+            ]
+        );
+
+        // Insert into qrtz_simple_triggers for one-time execution
+        await pool.query(
+            `INSERT INTO ${prefix}qrtz_simple_triggers 
+             (sched_name, trigger_name, trigger_group, repeat_count, repeat_interval, times_triggered)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [schedName, triggerName, triggerGroup, 0, 0, 0]
+        );
+
+        return { success: true, triggerName };
+    }
+
+    /**
+     * Interrupt a running job by removing it from fired_triggers
+     */
+    async interruptJob(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string
+    ): Promise<{ interrupted: boolean; count: number }> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        // Delete from fired_triggers to interrupt
+        const result = await pool.query(
+            `DELETE FROM ${prefix}qrtz_fired_triggers 
+             WHERE job_name = $1 AND job_group = $2`,
+            [jobName, jobGroup]
+        );
+
+        const count = result.rowCount || 0;
+        return { interrupted: count > 0, count };
+    }
+
+    /**
+     * Update job description and properties
+     */
+    async updateJob(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string,
+        updates: { description?: string }
+    ): Promise<boolean> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        const setClauses: string[] = [];
+        const params: any[] = [];
+        let paramIndex = 1;
+
+        if (updates.description !== undefined) {
+            setClauses.push(`description = $${paramIndex++}`);
+            params.push(updates.description);
+        }
+
+        if (setClauses.length === 0) {
+            return false;
+        }
+
+        params.push(jobName, jobGroup);
+
+        const result = await pool.query(
+            `UPDATE ${prefix}qrtz_job_details 
+             SET ${setClauses.join(', ')} 
+             WHERE job_name = $${paramIndex++} AND job_group = $${paramIndex}`,
+            params
+        );
+
+        return result.rowCount !== null && result.rowCount > 0;
+    }
+
+    /**
+     * Copy a job with a new name
+     */
+    async copyJob(
+        config: DatabaseConnection,
+        sourceJobName: string,
+        sourceJobGroup: string,
+        targetJobName: string,
+        targetJobGroup?: string
+    ): Promise<boolean> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+        const finalTargetGroup = targetJobGroup || sourceJobGroup;
+
+        // Check if target job already exists
+        const existCheck = await pool.query(
+            `SELECT 1 FROM ${prefix}qrtz_job_details WHERE job_name = $1 AND job_group = $2`,
+            [targetJobName, finalTargetGroup]
+        );
+
+        if (existCheck.rows.length > 0) {
+            throw new Error(`Job ${finalTargetGroup}.${targetJobName} already exists`);
+        }
+
+        // Copy job details
+        const result = await pool.query(
+            `INSERT INTO ${prefix}qrtz_job_details 
+             (sched_name, job_name, job_group, description, job_class_name, 
+              is_durable, is_nonconcurrent, is_update_data, requests_recovery, job_data)
+             SELECT sched_name, $1, $2, description, job_class_name,
+                    is_durable, is_nonconcurrent, is_update_data, requests_recovery, job_data
+             FROM ${prefix}qrtz_job_details 
+             WHERE job_name = $3 AND job_group = $4`,
+            [targetJobName, finalTargetGroup, sourceJobName, sourceJobGroup]
+        );
+
+        return result.rowCount !== null && result.rowCount > 0;
+    }
+
+    /**
+     * Pause all triggers for a job
+     */
+    async pauseJobTriggers(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string
+    ): Promise<{ paused: number }> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        const result = await pool.query(
+            `UPDATE ${prefix}qrtz_triggers 
+             SET trigger_state = 'PAUSED' 
+             WHERE job_name = $1 AND job_group = $2 AND trigger_state != 'PAUSED'`,
+            [jobName, jobGroup]
+        );
+
+        return { paused: result.rowCount || 0 };
+    }
+
+    /**
+     * Resume all triggers for a job
+     */
+    async resumeJobTriggers(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string
+    ): Promise<{ resumed: number }> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        const result = await pool.query(
+            `UPDATE ${prefix}qrtz_triggers 
+             SET trigger_state = 'WAITING' 
+             WHERE job_name = $1 AND job_group = $2 AND trigger_state = 'PAUSED'`,
+            [jobName, jobGroup]
+        );
+
+        return { resumed: result.rowCount || 0 };
+    }
+
+    /**
+     * Pause all triggers in the scheduler
+     */
+    async pauseAllTriggers(config: DatabaseConnection): Promise<void> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        await pool.query(
+            `UPDATE ${prefix}qrtz_triggers 
+             SET trigger_state = 'PAUSED' 
+             WHERE trigger_state != 'PAUSED'`
+        );
+    }
+
+    /**
+     * Resume all triggers in the scheduler
+     */
+    async resumeAllTriggers(config: DatabaseConnection): Promise<void> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        await pool.query(
+            `UPDATE ${prefix}qrtz_triggers 
+             SET trigger_state = 'WAITING' 
+             WHERE trigger_state = 'PAUSED'`
+        );
+    }
+
+    /**
+     * Get job execution history from fired_triggers
+     * Note: Quartz does not maintain history by default, this shows current/recent executions
+     */
+    async getJobHistory(
+        config: DatabaseConnection,
+        jobName: string,
+        jobGroup: string,
+        limit: number = 50
+    ): Promise<Array<{
+        entryId: string;
+        triggerName: string;
+        triggerGroup: string;
+        firedTime: number;
+        scheduledTime: number;
+        state: string;
+        instanceName: string;
+    }>> {
+        const pool = await connectionManager.getPool(config);
+        const prefix = this.getSchemaPrefix(config.schema);
+
+        const result = await pool.query(
+            `SELECT 
+                entry_id,
+                trigger_name,
+                trigger_group,
+                fired_time,
+                sched_time,
+                state,
+                instance_name
+             FROM ${prefix}qrtz_fired_triggers 
+             WHERE job_name = $1 AND job_group = $2
+             ORDER BY fired_time DESC
+             LIMIT $3`,
+            [jobName, jobGroup, limit]
+        );
+
+        return result.rows.map((row: any) => ({
+            entryId: row.entry_id,
+            triggerName: row.trigger_name,
+            triggerGroup: row.trigger_group,
+            firedTime: parseInt(row.fired_time),
+            scheduledTime: parseInt(row.sched_time),
+            state: row.state,
+            instanceName: row.instance_name
+        }));
+    }
 }
 
 export const quartzService = new QuartzService();

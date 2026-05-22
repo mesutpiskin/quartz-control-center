@@ -99,6 +99,7 @@ app.listen(PORT, () => {
     console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`🔗 CORS enabled for: ${process.env.CORS_ORIGIN || 'http://localhost:3000'}`);
     console.log(`💾 Supported databases: PostgreSQL, SQL Server, MySQL`);
+    console.log(`⏰ Server time: ${new Date().toISOString()}`);
 });
 
 export default app;

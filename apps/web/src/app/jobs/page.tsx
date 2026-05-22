@@ -1,13 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles';
 import { apiClient, withConnection } from '@/lib/api/client';
-import { Briefcase, Eye, Trash2, RefreshCw } from 'lucide-react';
+import { Briefcase, Eye, RefreshCw } from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { ColumnDef } from '@tanstack/react-table';
 import { JobDetailModal } from '@/components/JobDetailModal';
-import { useEffect } from 'react';
+import { JobActionsDropdown, JobActions } from '@/components/JobActionsDropdown';
+import { EditJobModal } from '@/components/EditJobModal';
+import { CopyJobModal } from '@/components/CopyJobModal';
+import { JobHistoryModal } from '@/components/JobHistoryModal';
 
 interface JobDetail {
     schedName: string;
@@ -20,12 +23,26 @@ interface JobDetail {
     requestsRecovery: boolean;
 }
 
+interface JobExecution {
+    entryId: string;
+    triggerName: string;
+    triggerGroup: string;
+    firedTime: number;
+    scheduledTime: number;
+    state: string;
+    instanceName: string;
+}
+
 export default function JobsPage() {
     const { connection, hasConnection } = useConnectionProfiles();
     const [jobs, setJobs] = useState<JobDetail[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [selectedJob, setSelectedJob] = useState<JobDetail | null>(null);
     const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
+    const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+    const [executingJobs, setExecutingJobs] = useState<Set<string>>(new Set());
 
     const loadJobs = async () => {
         if (!connection) return;
@@ -44,11 +61,141 @@ export default function JobsPage() {
         }
     };
 
+    const loadExecutingJobs = async () => {
+        if (!connection) return;
+
+        try {
+            const response = await apiClient.post(
+                '/api/triggers/executing',
+                withConnection(connection)
+            );
+            const executing = new Set<string>(
+                response.data.executingJobs.map((j: any) => `${j.jobGroup}.${j.jobName}`)
+            );
+            setExecutingJobs(executing);
+        } catch (error) {
+            // Silently fail - executing jobs is optional info
+        }
+    };
+
     useEffect(() => {
         if (hasConnection) {
             loadJobs();
+            loadExecutingJobs();
         }
     }, [hasConnection]);
+
+    // Job Action Handlers
+    const handleTriggerNow = async (job: JobDetail) => {
+        if (!connection) return;
+
+        try {
+            const response = await apiClient.post(
+                '/api/jobs/trigger-now',
+                withConnection(connection, { jobName: job.jobName, jobGroup: job.jobGroup })
+            );
+            alert(response.data.message);
+            loadExecutingJobs();
+        } catch (error: any) {
+            alert(`Failed to trigger job: ${error.response?.data?.message || error.message}`);
+        }
+    };
+
+    const handleInterrupt = async (job: JobDetail) => {
+        if (!connection) return;
+        if (!confirm(`Are you sure you want to interrupt job ${job.jobGroup}.${job.jobName}?`)) return;
+
+        try {
+            const response = await apiClient.post(
+                '/api/jobs/interrupt',
+                withConnection(connection, { jobName: job.jobName, jobGroup: job.jobGroup })
+            );
+            alert(response.data.message);
+            loadExecutingJobs();
+        } catch (error: any) {
+            alert(`Failed to interrupt job: ${error.response?.data?.message || error.message}`);
+        }
+    };
+
+    const handleUpdateJob = async (job: JobDetail, description: string) => {
+        if (!connection) return;
+
+        const response = await apiClient.post(
+            '/api/jobs/update',
+            withConnection(connection, { 
+                jobName: job.jobName, 
+                jobGroup: job.jobGroup,
+                description 
+            })
+        );
+
+        if (!response.data.success) {
+            throw new Error(response.data.message || 'Update failed');
+        }
+
+        alert(response.data.message);
+        loadJobs();
+    };
+
+    const handleCopyJob = async (job: JobDetail, targetJobName: string, targetJobGroup?: string) => {
+        if (!connection) return;
+
+        const response = await apiClient.post(
+            '/api/jobs/copy',
+            withConnection(connection, { 
+                sourceJobName: job.jobName, 
+                sourceJobGroup: job.jobGroup,
+                targetJobName,
+                targetJobGroup 
+            })
+        );
+
+        if (!response.data.success) {
+            throw new Error(response.data.message || 'Copy failed');
+        }
+
+        alert(response.data.message);
+        loadJobs();
+    };
+
+    const handlePauseTriggers = async (job: JobDetail) => {
+        if (!connection) return;
+
+        try {
+            const response = await apiClient.post(
+                '/api/jobs/pause-triggers',
+                withConnection(connection, { jobName: job.jobName, jobGroup: job.jobGroup })
+            );
+            alert(response.data.message);
+        } catch (error: any) {
+            alert(`Failed to pause triggers: ${error.response?.data?.message || error.message}`);
+        }
+    };
+
+    const handleResumeTriggers = async (job: JobDetail) => {
+        if (!connection) return;
+
+        try {
+            const response = await apiClient.post(
+                '/api/jobs/resume-triggers',
+                withConnection(connection, { jobName: job.jobName, jobGroup: job.jobGroup })
+            );
+            alert(response.data.message);
+        } catch (error: any) {
+            alert(`Failed to resume triggers: ${error.response?.data?.message || error.message}`);
+        }
+    };
+
+    const handleFetchHistory = async (job: JobDetail): Promise<JobExecution[]> => {
+        if (!connection) return [];
+
+        const response = await apiClient.post(
+            '/api/jobs/history',
+            withConnection(connection, { jobName: job.jobName, jobGroup: job.jobGroup })
+        );
+        
+        return response.data.history;
+    };
 
     const deleteJob = async (jobName: string, jobGroup: string) => {
         if (!connection) return;
@@ -66,6 +213,26 @@ export default function JobsPage() {
         }
     };
 
+    const getJobActions = (job: JobDetail): JobActions => ({
+        onTriggerNow: () => handleTriggerNow(job),
+        onInterrupt: () => handleInterrupt(job),
+        onEdit: () => {
+            setSelectedJob(job);
+            setIsEditModalOpen(true);
+        },
+        onCopy: () => {
+            setSelectedJob(job);
+            setIsCopyModalOpen(true);
+        },
+        onHistory: () => {
+            setSelectedJob(job);
+            setIsHistoryModalOpen(true);
+        },
+        onPauseTriggers: () => handlePauseTriggers(job),
+        onResumeTriggers: () => handleResumeTriggers(job),
+        onDelete: () => deleteJob(job.jobName, job.jobGroup),
+    });
+
     const columns = useMemo<ColumnDef<JobDetail>[]>(
         () => [
             {
@@ -75,8 +242,15 @@ export default function JobsPage() {
                     <div className="flex items-center">
                         <Briefcase className="h-4 w-4 text-sage-300 mr-3" />
                         <div className="min-w-0">
-                            <div className="text-sm font-medium text-gray-900 dark:text-white truncate">
-                                {row.original.jobName}
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                                    {row.original.jobName}
+                                </span>
+                                {executingJobs.has(`${row.original.jobGroup}.${row.original.jobName}`) && (
+                                    <span className="px-1.5 py-0.5 text-xs bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 rounded animate-pulse">
+                                        Running
+                                    </span>
+                                )}
                             </div>
                             {row.original.description && (
                                 <div className="text-xs text-gray-500 dark:text-gray-400 truncate">
@@ -156,7 +330,7 @@ export default function JobsPage() {
                 id: 'actions',
                 header: 'Actions',
                 cell: ({ row }) => (
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex items-center justify-end gap-1">
                         <button
                             onClick={() => {
                                 setSelectedJob(row.original);
@@ -167,22 +341,19 @@ export default function JobsPage() {
                         >
                             <Eye className="h-4 w-4" />
                         </button>
-                        <button
-                            onClick={() => deleteJob(row.original.jobName, row.original.jobGroup)}
-                            className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700"
-                            title="Delete Job"
-                        >
-                            <Trash2 className="h-4 w-4" />
-                        </button>
+                        <JobActionsDropdown
+                            actions={getJobActions(row.original)}
+                            isExecuting={executingJobs.has(`${row.original.jobGroup}.${row.original.jobName}`)}
+                        />
                     </div>
                 ),
                 enableSorting: false,
                 enableColumnFilter: false,
-                maxSize: 120,
-                minSize: 100,
+                maxSize: 100,
+                minSize: 80,
             },
         ],
-        []
+        [executingJobs]
     );
 
     if (!hasConnection) {
@@ -211,7 +382,7 @@ export default function JobsPage() {
                     </p>
                 </div>
                 <button
-                    onClick={loadJobs}
+                    onClick={() => { loadJobs(); loadExecutingJobs(); }}
                     disabled={isLoading}
                     className="bg-sage-200 hover:bg-sage-300 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center space-x-2"
                 >
@@ -234,10 +405,38 @@ export default function JobsPage() {
                 />
             )}
 
+            {/* Detail Modal */}
             <JobDetailModal
                 job={selectedJob}
                 isOpen={isDetailModalOpen}
                 onClose={() => setIsDetailModalOpen(false)}
+            />
+
+            {/* Edit Modal */}
+            <EditJobModal
+                job={selectedJob}
+                isOpen={isEditModalOpen}
+                onClose={() => setIsEditModalOpen(false)}
+                onSave={(description) => selectedJob ? handleUpdateJob(selectedJob, description) : Promise.resolve()}
+            />
+
+            {/* Copy Modal */}
+            <CopyJobModal
+                job={selectedJob}
+                isOpen={isCopyModalOpen}
+                onClose={() => setIsCopyModalOpen(false)}
+                onCopy={(targetName, targetGroup) => 
+                    selectedJob ? handleCopyJob(selectedJob, targetName, targetGroup) : Promise.resolve()
+                }
+            />
+
+            {/* History Modal */}
+            <JobHistoryModal
+                jobName={selectedJob?.jobName || ''}
+                jobGroup={selectedJob?.jobGroup || ''}
+                isOpen={isHistoryModalOpen}
+                onClose={() => setIsHistoryModalOpen(false)}
+                onFetchHistory={() => selectedJob ? handleFetchHistory(selectedJob) : Promise.resolve([])}
             />
         </div>
     );

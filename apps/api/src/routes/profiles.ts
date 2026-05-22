@@ -96,12 +96,10 @@ router.get('/:id', (req: AuthenticatedRequest, res: Response) => {
 
         const profile = getUserProfile(profileId, req.user!.userId);
 
+        // Return full profile including password for connection context
         res.json({
             success: true,
-            data: {
-                ...profile,
-                password: '********'
-            }
+            data: profile
         });
     } catch (error) {
         if (error instanceof ProfileError) {

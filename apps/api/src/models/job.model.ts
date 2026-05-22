@@ -99,3 +99,39 @@ export interface TriggerActionRequest {
     triggerName: string;
     triggerGroup: string;
 }
+
+/**
+ * Job execution history record from QRTZ_FIRED_TRIGGERS
+ */
+export interface JobExecution {
+    entryId: string;
+    triggerName: string;
+    triggerGroup: string;
+    firedTime: number;
+    scheduledTime: number;
+    runTime?: number;
+    state: string;
+    instanceName: string;
+    jobName: string;
+    jobGroup: string;
+}
+
+/**
+ * Request to update job properties
+ */
+export interface UpdateJobRequest {
+    jobName: string;
+    jobGroup: string;
+    description?: string;
+    jobData?: Record<string, any>;
+}
+
+/**
+ * Request to copy a job
+ */
+export interface CopyJobRequest {
+    sourceJobName: string;
+    sourceJobGroup: string;
+    targetJobName: string;
+    targetJobGroup?: string;
+}

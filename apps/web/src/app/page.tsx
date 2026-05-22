@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Database, Briefcase, Clock, Activity, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
+import { QuickActions } from '@/components/QuickActions';
+import { SystemHealth } from '@/components/SystemHealth';
 
 export default function HomePage() {
   const { hasConnection, isLoaded, connection } = useConnectionProfiles();
@@ -69,14 +71,14 @@ export default function HomePage() {
     <div className="max-w-7xl mx-auto">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-          Welcome to Quartz Control Center
+          Quartz Control Center
         </h1>
         <p className="text-gray-600 dark:text-gray-400">
-          Manage your Quartz Scheduler jobs, triggers, and monitor execution in real-time
+          Real-time monitoring and management dashboard
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <DashboardCard
           title="Jobs"
           description="View and manage scheduled jobs"
@@ -107,73 +109,64 @@ export default function HomePage() {
         />
       </div>
 
-      {/* Statistics Section */}
-      {hasConnection && statistics && (
-        <div className="mb-12">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
-            System Overview
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <StatCard
-              label="Total Jobs"
-              value={statistics.totalJobs}
-              icon={Briefcase}
-              color="blue"
-              isLoading={isLoadingStats}
-            />
-            <StatCard
-              label="Running Jobs"
-              value={statistics.executingJobs}
-              icon={Activity}
-              color="green"
-              isLoading={isLoadingStats}
-              pulse={statistics.executingJobs > 0}
-            />
-            <StatCard
-              label="Total Triggers"
-              value={statistics.totalTriggers}
-              icon={Clock}
-              color="purple"
-              isLoading={isLoadingStats}
-            />
-            <StatCard
-              label="Paused Triggers"
-              value={statistics.pausedTriggers}
-              icon={Clock}
-              color="orange"
-              isLoading={isLoadingStats}
-            />
-            <StatCard
-              label="Scheduler Instances"
-              value={statistics.schedulerInstances}
-              icon={Database}
-              color="indigo"
-              isLoading={isLoadingStats}
-            />
-          </div>
-        </div>
-      )}
-
-      <div className="bg-gradient-to-br from-sage-200 to-sage-300 rounded-2xl shadow-xl p-8 text-white">
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <h2 className="text-2xl font-bold mb-3">
-              Getting Started
-            </h2>
-            <p className="text-sage-50 mb-6 max-w-2xl">
-              Connect to your existing Quartz database and start managing your scheduled jobs.
-              The control center provides a comprehensive view of all your jobs, triggers, and execution history.
-            </p>
-            <div className="space-y-3">
-              <FeatureItem text="Real-time job monitoring" />
-              <FeatureItem text="Pause, resume, and trigger jobs manually" />
-              <FeatureItem text="View cron expressions and schedules" />
-              <FeatureItem text="Monitor scheduler cluster information" />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+        {/* Main Stats Column (2/3 width) */}
+        <div className="lg:col-span-2 space-y-8">
+          {hasConnection && statistics && (
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
+                System Overview
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <StatCard
+                  label="Total Jobs"
+                  value={statistics.totalJobs}
+                  icon={Briefcase}
+                  color="blue"
+                  isLoading={isLoadingStats}
+                />
+                <StatCard
+                  label="Running Jobs"
+                  value={statistics.executingJobs}
+                  icon={Activity}
+                  color="green"
+                  isLoading={isLoadingStats}
+                  pulse={statistics.executingJobs > 0}
+                />
+                <StatCard
+                  label="Total Triggers"
+                  value={statistics.totalTriggers}
+                  icon={Clock}
+                  color="purple"
+                  isLoading={isLoadingStats}
+                />
+                <StatCard
+                  label="Paused Triggers"
+                  value={statistics.pausedTriggers}
+                  icon={Clock}
+                  color="orange"
+                  isLoading={isLoadingStats}
+                />
+                <StatCard
+                  label="Scheduler Instances"
+                  value={statistics.schedulerInstances}
+                  icon={Database}
+                  color="indigo"
+                  isLoading={isLoadingStats}
+                />
+              </div>
             </div>
-          </div>
-          <div className="hidden lg:block">
-            <Database className="h-32 w-32 text-white/20" />
-          </div>
+          )}
+        </div>
+
+        {/* Sidebar Column (1/3 width) */}
+        <div className="space-y-6">
+           {connection && (
+              <>
+                <QuickActions connection={connection} onRefresh={loadStatistics} />
+                <SystemHealth connection={connection} />
+              </>
+           )}
         </div>
       </div>
     </div>

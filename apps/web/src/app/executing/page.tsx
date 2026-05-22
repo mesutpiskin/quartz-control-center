@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles';
 import { apiClient, withConnection } from '@/lib/api/client';
 import { Play, RefreshCw, Activity } from 'lucide-react';
+import { DataTable } from '@/components/DataTable';
+import { ColumnDef } from '@tanstack/react-table';
 
 interface ExecutingJob {
     entryId: string;
@@ -68,6 +70,83 @@ export default function ExecutingPage() {
         }
     };
 
+    const columns = useMemo<ColumnDef<ExecutingJob>[]>(
+        () => [
+            {
+                accessorKey: 'jobName',
+                header: 'Job',
+                cell: ({ row }) => (
+                    <div className="flex items-center">
+                        <div className="relative mr-3">
+                            <Play className="h-5 w-5 text-green-600 dark:text-green-400" />
+                            <span className="absolute -top-1 -right-1 flex h-2 w-2">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+                            </span>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-gray-900 dark:text-white">
+                                {row.original.jobName}
+                            </div>
+                            <div className="text-xs text-gray-500 dark:text-gray-400">
+                                {row.original.jobGroup}
+                            </div>
+                        </div>
+                    </div>
+                ),
+                enableSorting: true,
+                enableColumnFilter: true,
+            },
+            {
+                accessorKey: 'firedTime',
+                header: 'Run Time',
+                cell: ({ row }) => (
+                    <div>
+                        <div className="text-sm text-gray-900 dark:text-white">
+                            {formatDuration(row.original.firedTime)}
+                        </div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {new Date(row.original.firedTime).toLocaleTimeString()}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                accessorKey: 'triggerName',
+                header: 'Trigger',
+                cell: ({ row }) => (
+                    <div>
+                        <div className="text-sm text-gray-900 dark:text-white">
+                            {row.original.triggerName}
+                        </div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {row.original.triggerGroup}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                accessorKey: 'instanceName',
+                header: 'Instance',
+                cell: ({ row }) => (
+                    <div className="text-sm text-gray-500 dark:text-gray-400 font-mono">
+                        {row.original.instanceName}
+                    </div>
+                ),
+            },
+            {
+                id: 'status',
+                header: 'Status',
+                cell: () => (
+                    <span className="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 animate-pulse">
+                        Running
+                    </span>
+                ),
+            },
+        ],
+        []
+    );
+
     if (!hasConnection) {
         return (
             <div className="text-center py-12">
@@ -114,110 +193,16 @@ export default function ExecutingPage() {
                 </div>
             </div>
 
-            {executingJobs.length === 0 ? (
-                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-12 text-center">
-                    <Play className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-                        No Jobs Currently Executing
-                    </h3>
-                    <p className="text-gray-600 dark:text-gray-400">
-                        All jobs are idle. Running jobs will appear here automatically.
-                    </p>
-                </div>
-            ) : (
-                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden">
-                    <div className="overflow-x-auto relative">
-                        {/* Scroll indicator shadow */}
-                        <div className="absolute top-0 right-0 bottom-0 w-8 bg-gradient-to-l from-gray-200 dark:from-gray-700 to-transparent pointer-events-none z-10"></div>
-                        
-                        <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                            <thead className="bg-gray-50 dark:bg-gray-900">
-                                <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[180px]">
-                                        Job
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[250px]">
-                                        Class
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[150px]">
-                                        Fire Time
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[150px]">
-                                        Trigger
-                                    </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[150px]">
-                                        Instance
-                                    </th>
-                                    <th className="sticky right-0 bg-gray-50 dark:bg-gray-900 px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.1)] min-w-[100px]">
-                                        Status
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className="bg-white divide-y divide-gray-200 dark:bg-gray-800 dark:divide-gray-700">
-                                {executingJobs.map((job) => (
-                                    <tr key={job.entryId}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="flex items-center">
-                                                <div className="relative mr-3">
-                                                    <Play className="h-5 w-5 text-green-600 dark:text-green-400" />
-                                                    <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-                                                    </span>
-                                                </div>
-                                                <div>
-                                                    <div className="text-sm font-medium text-gray-900 dark:text-white">
-                                                        {job.jobName}
-                                                    </div>
-                                                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                                                        {job.jobGroup}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-sm text-gray-900 dark:text-white">
-                                                {/* Assuming job class is not directly available in ExecutingJob,
-                                                    or needs to be derived. For now, placeholder or empty. */}
-                                                N/A
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-sm text-gray-900 dark:text-white">
-                                                {formatDuration(job.firedTime)}
-                                            </div>
-                                            <div className="text-xs text-gray-500 dark:text-gray-400">
-                                                {new Date(job.firedTime).toLocaleTimeString()}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-sm text-gray-900 dark:text-white">
-                                                {job.triggerName}
-                                            </div>
-                                            <div className="text-xs text-gray-500 dark:text-gray-400">
-                                                {job.triggerGroup}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400 font-mono">
-                                            {job.instanceName}
-                                        </td>
-                                        <td className="sticky right-0 bg-white dark:bg-gray-800 px-6 py-4 text-center shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.1)]">
-                                            <span className="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 animate-pulse">
-                                                Running
-                                            </span>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
+            <DataTable
+                columns={columns}
+                data={executingJobs}
+                searchPlaceholder="Search executing jobs..."
+                defaultPageSize={10}
+            />
 
             <div className="mt-6 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                 <p className="text-sm text-blue-800 dark:text-blue-200">
                     <strong>Currently Executing:</strong> {executingJobs.length} job(s)
-                    {autoRefresh && ' • Auto-refreshing every 5 seconds'}
                 </p>
             </div>
         </div>

@@ -30,4 +30,34 @@ router.post('/statistics', validateConnection, asyncHandler(async (req: any, res
     res.json({ statistics });
 }));
 
+/**
+ * Pause all triggers
+ * POST /api/scheduler/pause-all
+ */
+router.post('/pause-all', validateConnection, asyncHandler(async (req: any, res: any) => {
+    const connection: DatabaseConnection = req.body.connection;
+
+    await quartzService.pauseAllTriggers(connection);
+
+    res.json({
+        success: true,
+        message: 'All triggers paused successfully'
+    });
+}));
+
+/**
+ * Resume all triggers
+ * POST /api/scheduler/resume-all
+ */
+router.post('/resume-all', validateConnection, asyncHandler(async (req: any, res: any) => {
+    const connection: DatabaseConnection = req.body.connection;
+
+    await quartzService.resumeAllTriggers(connection);
+
+    res.json({
+        success: true,
+        message: 'All triggers resumed successfully'
+    });
+}));
+
 export default router;
